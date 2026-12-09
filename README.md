@@ -187,7 +187,7 @@ The current django-todo version number is available from the [todo package](http
 
 ## Importing Tasks via CSV
 
-django-todo has the ability to batch-import ("upsert") tasks from a specifically formatted CSV spreadsheet. This ability is provided through both a management command and a web interface.
+django-todo has the ability to batch-import (create) tasks from a specifically formatted CSV spreadsheet. This ability is provided through both a management command and a web interface.
 
 **Management Command**
 
@@ -212,17 +212,15 @@ because it's possible to have multiple TaskLists with the same name in different
 
 ### Import Rules
 
-Because data entered via CSV is not going through the same view permissions enforced in the rest of django-todo, and to simplify data dependency logic, and to pre-empt disagreements between django-todo users, the importer will *not* create new users, groups, or task lists. All users, groups, and task lists referenced in your CSV must already exist, and group memberships must be correct.
+Because data entered via CSV is not going through the same view permissions enforced in the rest of django-todo, and to simplify data dependency logic, and to pre-empt disagreements between django-todo users, the importer will *not* create new users, groups, or task lists. All users, groups, and task lists referenced in your CSV must already exist, and group memberships must be correct. In the web importer, the uploading user must also be a member of each row's group (superusers excepted).
 
 Any validation error (e.g. unparse-able dates, incorrect group memberships) **will result in that row being skipped.**
 
-A report of rows upserted and rows skipped (with line numbers and reasons) is provided at the end of the run.
+A report of rows created and rows skipped (with line numbers and reasons) is provided at the end of the run.
 
-### Upsert Logic
+### Create-Only
 
-For each valid row, we need to decide whether to create a new task or update an existing one. django-todo matches on the unique combination of the four required columns. If we find a task that matches those, we *update* the rest of the columns. In other words, if you import a CSV once, then edit the Assigned To for a task and import it again, the original task will be updated with a new assignee (and same for the other columns).
-
-Otherwise we create a new task.
+CSV import only creates new tasks. It never updates an existing task. A row that matches an existing task (same Title, Task List and Created By) is skipped and reported as an error. To change existing tasks, edit them in the web UI.
 
 
 ## Mail Tracking
@@ -374,6 +372,8 @@ django-todo uses [uv](https://docs.astral.sh/uv/) for dependency management (`py
 Commit the updated `uv.lock` along with any `pyproject.toml` change.
 
 ## Version History
+
+**2.7.2** Security: CSV web import no longer allows writing into groups the uploader is not a member of. CSV import is now create-only and never updates existing tasks. Thanks to [@nsqk6](https://github.com/nsqk6) for the report.
 
 **2.7.1** Fix django warnings on startup by registering via apps.py
 

@@ -10,7 +10,7 @@ from todo.operations.csv_importer import CSVImporter
 class Command(BaseCommand):
     help = """Import specifically formatted CSV file containing incoming tasks to be loaded.
     For specfic format of inbound CSV, see data/import_example.csv.
-    For documentation on upsert logic and required fields, see README.md.
+    Import is create-only. For rules and required fields, see README.md.
     """
 
     def add_arguments(self, parser: CommandParser) -> None:

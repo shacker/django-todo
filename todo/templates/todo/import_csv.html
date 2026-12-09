@@ -35,7 +35,7 @@
 
         {% if results.upserts %}
           <p>
-            <b>Upserts (tasks created or updated):</b>
+            <b>Tasks created:</b>
           </p>
           <ul>
             {% for line in results.upserts %}
@@ -46,7 +46,7 @@
 
         {% if results.errors %}
           <p>
-            <b>Errors (tasks NOT created or updated):</b>
+            <b>Errors (tasks NOT created):</b>
           </p>
           <ul>
             {% for error_row in results.errors %}

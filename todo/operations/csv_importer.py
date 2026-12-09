@@ -2,9 +2,10 @@ import codecs
 import csv
 import datetime
 import logging
+from typing import Optional
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import AbstractBaseUser, Group
 
 from todo.models import Task, TaskList
 
@@ -12,11 +13,19 @@ log = logging.getLogger(__name__)
 
 
 class CSVImporter:
-    """Core upsert functionality for CSV import, for re-use by `import_csv` management command, web UI and tests.
+    """Core CSV import functionality, for re-use by `import_csv` management command,
+    web UI and tests.
+    Import is create-only: rows that match an existing task are skipped, never used to update it.
     Supplies a detailed log of what was and was not imported at the end. See README for usage notes.
     """
 
-    def __init__(self):
+    def __init__(self, uploader: Optional[AbstractBaseUser] = None) -> None:
+        """Set up result stores. `uploader` is the user who sends the file (web UI).
+
+        If `uploader` is given, each row must target a group the uploader is a member of
+        (superusers excepted). If None (management command), no uploader check is done.
+        """
+        self.uploader = uploader
         self.errors = []
         self.upserts = []
         self.summaries = []
@@ -24,7 +33,9 @@ class CSVImporter:
         self.upsert_count = 0
 
     def upsert(self, fileobj, as_string_obj=False):
-        """Expects a file *object*, not a file path. This is important because this has to work for both
+        """Create tasks from CSV rows. Name kept for API compatibility; existing tasks are
+        never updated. Expects a file *object*, not a file path. This is important because
+        this has to work for both
         the management command and the web uploader; the web uploader will pass in in-memory file
         with no path!
 
@@ -85,31 +96,42 @@ class CSVImporter:
                 due_date = newrow.get("Due Date") if newrow.get("Due Date") else None
                 priority = newrow.get("Priority") if newrow.get("Priority") else None
 
-                obj, created = Task.objects.update_or_create(
+                # Create-only: never modify an existing task. An update via CSV is a blind
+                # change that the task's owners cannot review.
+                exists = Task.objects.filter(
                     created_by=newrow.get("Created By"),
                     task_list=newrow.get("Task List"),
                     title=newrow.get("Title"),
-                    defaults={
-                        "completed": newrow.get("Completed"),
-                        "created_date": created_date,
-                        "due_date": due_date,
-                        "note": newrow.get("Note"),
-                        "priority": priority,
-                    },
+                ).exists()
+                if exists:
+                    msg = (
+                        f'Task "{newrow.get("Title")}" by {newrow.get("Created By")} already exists'
+                        f' in list "{newrow.get("Task List")}"; CSV import does not update tasks'
+                    )
+                    self.errors.append({self.line_count: [msg]})
+                    continue
+
+                obj = Task.objects.create(
+                    created_by=newrow.get("Created By"),
+                    task_list=newrow.get("Task List"),
+                    title=newrow.get("Title"),
+                    completed=newrow.get("Completed"),
+                    created_date=created_date,
+                    due_date=due_date,
+                    note=newrow.get("Note"),
+                    priority=priority,
                 )
                 if assignee:
                     obj.assigned_to.set([assignee])
-                else:
-                    obj.assigned_to.clear()
                 self.upsert_count += 1
                 msg = (
-                    f'Upserted task {obj.id}: "{obj.title}"'
+                    f'Created task {obj.id}: "{obj.title}"'
                     f' in list "{obj.task_list}" (group "{obj.task_list.group}")'
                 )
                 self.upserts.append(msg)
 
         self.summaries.append(f"Processed {self.line_count} CSV rows")
-        self.summaries.append(f"Upserted {self.upsert_count} rows")
+        self.summaries.append(f"Created {self.upsert_count} rows")
         self.summaries.append(f"Skipped {self.line_count - self.upsert_count} rows")
 
         return {"summaries": self.summaries, "upserts": self.upserts, "errors": self.errors}
@@ -152,6 +174,17 @@ class CSVImporter:
             msg = f"Could not find group {row.get('Group')}."
             row_errors.append(msg)
             target_group = None
+
+        # #######################
+        # Uploader (web UI) must be in the target group. Values in the CSV (such as
+        # "Created By") are attacker-controlled and must not decide access.
+        if (
+            self.uploader is not None
+            and not self.uploader.is_superuser
+            and (target_group is None or target_group not in self.uploader.groups.all())
+        ):
+            msg = f"You ({self.uploader}) are not in group {row.get('Group')}"
+            row_errors.append(msg)
 
         # #######################
         # Task creator must be in the target group

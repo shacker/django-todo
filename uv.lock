@@ -76,7 +76,7 @@ wheels = [
 
 [[package]]
 name = "django-todo"
-version = "2.7.1"
+version = "2.7.2"
 source = { editable = "." }
 dependencies = [
     { name = "bleach" },

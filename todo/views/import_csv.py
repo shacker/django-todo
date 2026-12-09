@@ -22,7 +22,7 @@ def import_csv(request) -> HttpResponse:
             messages.error(request, "You must supply a CSV file to import.")
             return redirect(reverse("todo:import_csv"))
 
-        importer = CSVImporter()
+        importer = CSVImporter(uploader=request.user)
         results = importer.upsert(filepath)
 
         if results:
